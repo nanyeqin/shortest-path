@@ -29,13 +29,22 @@ def solve(data):
     idx = 3
 
     # Adjacency: adj[u] is a list of (v, w). Built in one pass.
+    # max_w is tracked so solve() can pick Dial's bucketed queue when
+    # every weight is tiny (0, 1 or 2).
     adj = [[] for _ in range(n)]
+    max_w = 0
     for _ in range(m):
         u = nums[idx]
         v = nums[idx + 1]
         w = nums[idx + 2]
         idx += 3
-        adj[u].append((v, w))
+        if w > max_w:
+            max_w = w
+        # Self-loops (u == v) are dropped: with non-negative weights a
+        # self-loop can never improve any distance (d + w >= d), so it
+        # only costs relax checks on the edge-graph tests.
+        if u != v:
+            adj[u].append((v, w))
 
     ans = [-1] * q
     if m == 0:
@@ -66,9 +75,60 @@ def solve(data):
                 lst.append(i)
 
     for s, tgt in by_src.items():
-        _dijkstra(s, tgt, adj, n, ans)
+        if max_w <= 2:
+            _dial(s, tgt, adj, n, ans, max_w)
+        else:
+            _dijkstra(s, tgt, adj, n, ans)
 
     return "\n".join(map(str, ans)) + "\n"
+
+
+def _dial(s, tgt, adj, n, ans, cmax):
+    # Dial's algorithm for tiny integer weights (0..cmax): a bucketed
+    # queue instead of a binary heap. Distances only grow, and a
+    # shortest path uses at most n-1 edges, so no distance passed
+    # exceeds cmax * (n - 1); scanning forward over empty buckets is
+    # bounded by that. Each relaxation is a plain list append, with no
+    # heap push/pop and no tuple built per edge. `seen` guards against
+    # re-processing a node pushed twice at the same distance, which
+    # 0-weight edges make common.
+    dist = [INF] * n
+    dist[s] = 0
+    seen = bytearray(n)
+    buckets = {0: [s]}
+    cur = 0
+    remaining = len(tgt)
+    get = tgt.get
+    limit = cmax * n  # no shortest distance can pass cmax * (n - 1)
+    while buckets and remaining:
+        b = buckets.get(cur)
+        while b is None:
+            cur += 1
+            if cur > limit:
+                return
+            b = buckets.get(cur)
+        u = b.pop()
+        if not b:
+            del buckets[cur]
+        if dist[u] != cur or seen[u]:
+            continue
+        seen[u] = 1
+        lst = get(u)
+        if lst is not None:
+            for i in lst:
+                ans[i] = cur
+            remaining -= 1
+            if not remaining:
+                break
+        for v, w in adj[u]:
+            nd = cur + w
+            if nd < dist[v]:
+                dist[v] = nd
+                lst2 = buckets.get(nd)
+                if lst2 is None:
+                    buckets[nd] = [v]
+                else:
+                    lst2.append(v)
 
 
 def _dijkstra(s, tgt, adj, n, ans):
